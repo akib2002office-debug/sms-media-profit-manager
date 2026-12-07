@@ -5,9 +5,10 @@ node_modules/
 dist/
 dist-ssr/
 
-# Environment variables and secrets
+# Local environment files
 .env
-.env.*
+.env.local
+.env.*.local
 !.env.example
 
 # Logs
@@ -16,17 +17,8 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Editor and OS
+# Editor / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Local data and backups
-*.xlsx
-*.xls
-*.csv
-*.db
-*.sqlite
-*.sqlite3
-backups/
