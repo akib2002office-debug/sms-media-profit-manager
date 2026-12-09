@@ -6,6 +6,7 @@ import DashboardPage from '../../features/dashboard/DashboardPage'
 import NewCalculationPage from '../../features/calculations/NewCalculationPage'
 import ExcelImportPage from '../../features/calculations/ExcelImportPage'
 import HistoryPage from '../../features/history/HistoryPage'
+import ReportsPage from '../../features/reports/ReportsPage'
 
 const router = createBrowserRouter([
   {
@@ -33,6 +34,10 @@ const router = createBrowserRouter([
           {
             path: '/history',
             element: <HistoryPage />,
+          },
+          {
+            path: '/reports',
+            element: <ReportsPage />,
           },
         ],
       },
