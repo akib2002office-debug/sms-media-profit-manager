@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, Link } from 'react-router-dom'
 import { Plus, Trash2, AlertTriangle, FileSpreadsheet, Save } from 'lucide-react'
 import PageHeader from '../../components/shared/PageHeader'
@@ -36,6 +36,8 @@ function NewCalculationPage() {
   const [approvedSettings, setApprovedSettings] = useState<{ id: string; effective_month: string; selling_price: number; btrc_rate: number } | null>(null)
   const [settingsLoading, setSettingsLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [saveBlocked, setSaveBlocked] = useState(false)
+  const saveInProgress = useRef(false)
   const [saveMessage, setSaveMessage] = useState('')
   const [saveError, setSaveError] = useState('')
   const result = useMemo(() => calculateSmsProfit(form), [form])
@@ -58,13 +60,34 @@ function NewCalculationPage() {
   const saveCalculation = async () => {
     setSaveError('')
     setSaveMessage('')
+    if (saveInProgress.current || saveBlocked || saveMessage) return
     if (!user) { setSaveError('Your session has expired. Please sign in again.'); return }
     if (!approvedSettings) { setSaveError('No approved monthly settings were found. Approve a monthly settings record before saving.'); return }
     if (!form.billingNumber?.trim() || !form.chequeNumber?.trim()) { setSaveError('Billing number and cheque number are required.'); return }
-    if (result.totalSmsParts <= 0 || !form.operators.some((operator) => operator.name.trim() && operator.smsParts > 0)) { setSaveError('Add at least one named operator with SMS parts before saving.'); return }
-    if (form.chequeOverride !== null && !form.chequeOverrideReason?.trim()) { setSaveError('Please provide a reason for overriding the cheque amount.'); return }
+    const sharedNumbers = [form.totalPhoneNumbers, form.btrcRate, form.sellingPrice]
+    if (sharedNumbers.some((value) => !Number.isFinite(value) || value < 0) || form.totalPhoneNumbers <= 0 || form.sellingPrice <= 0) {
+      setSaveError('Total phone numbers and selling price must be greater than zero. All numeric inputs must be valid non-negative numbers.')
+      return
+    }
+    if (form.operators.length === 0 || form.operators.some((operator) =>
+      !operator.name.trim() || !Number.isFinite(operator.smsParts) || !Number.isFinite(operator.rate) ||
+      !Number.isFinite(operator.sdPercent) || operator.smsParts < 0 || operator.rate < 0 ||
+      operator.sdPercent < 0 || operator.sdPercent > 100
+    )) {
+      setSaveError('Every operator needs a name and valid non-negative SMS parts, rate and SD percentage (0–100).')
+      return
+    }
+    const activeOperators = form.operators.filter((operator) => operator.smsParts > 0)
+    if (!activeOperators.length || result.totalSmsParts <= 0) { setSaveError('Add at least one operator with SMS parts greater than zero.'); return }
+    const names = activeOperators.map((operator) => operator.name.trim().toLowerCase())
+    if (new Set(names).size !== names.length) { setSaveError('Operator names must be unique within a calculation.'); return }
+    if (form.chequeOverride !== null && (!Number.isFinite(form.chequeOverride) || form.chequeOverride < 0 || !form.chequeOverrideReason?.trim())) {
+      setSaveError('Enter a valid non-negative cheque override and provide a reason.')
+      return
+    }
     if (Number(form.sellingPrice) !== approvedSettings.selling_price || Number(form.btrcRate) !== approvedSettings.btrc_rate) { setSaveError(`The inputs must match the latest approved settings (${approvedSettings.effective_month}: selling price ${approvedSettings.selling_price}, BTRC rate ${approvedSettings.btrc_rate}).`); return }
 
+    saveInProgress.current = true
     setSaving(true)
     try {
       const now = new Date().toISOString()
@@ -90,18 +113,23 @@ function NewCalculationPage() {
       }))
       const { error: operatorError } = await supabase.from('calculation_operators').insert(operatorRows)
       if (operatorError) {
-        setSaveError(`Calculation ${reference} was created, but its operator breakdown could not be saved: ${operatorError.message}. Contact an administrator before retrying to avoid a duplicate.`)
+        setSaveBlocked(true)
+        setSaveError(`Calculation ${reference} was created, but its operator breakdown could not be saved: ${operatorError.message}. Do not retry this calculation; contact an administrator to reconcile the incomplete record.`)
         return
       }
       setSaveMessage(`Saved successfully. Reference: ${reference}`)
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Unable to save this calculation.')
-    } finally { setSaving(false) }
+    } finally {
+      saveInProgress.current = false
+      setSaving(false)
+    }
   }
-  const updateShared = <K extends keyof CalculationInput>(key: K, value: CalculationInput[K]) => setForm((current) => ({ ...current, [key]: value }))
-  const updateOperator = (id: string, key: keyof OperatorInput, value: string | number) => setForm((current) => ({ ...current, operators: current.operators.map((operator) => operator.id === id ? { ...operator, [key]: value } : operator) }))
-  const addOperator = () => setForm((current) => ({ ...current, operators: [...current.operators, { id: `operator-${Date.now()}`, name: '', smsParts: 0, rate: 0, sdPercent: 0 }] }))
-  const removeOperator = (id: string) => setForm((current) => ({ ...current, operators: current.operators.filter((operator) => operator.id !== id) }))
+  const clearSaveFeedback = () => { setSaveMessage(''); setSaveError('') }
+  const updateShared = <K extends keyof CalculationInput>(key: K, value: CalculationInput[K]) => { clearSaveFeedback(); setForm((current) => ({ ...current, [key]: value })) }
+  const updateOperator = (id: string, key: keyof OperatorInput, value: string | number) => { clearSaveFeedback(); setForm((current) => ({ ...current, operators: current.operators.map((operator) => operator.id === id ? { ...operator, [key]: value } : operator) })) }
+  const addOperator = () => { clearSaveFeedback(); setForm((current) => ({ ...current, operators: [...current.operators, { id: `operator-${Date.now()}`, name: '', smsParts: 0, rate: 0, sdPercent: 0 }] })) }
+  const removeOperator = (id: string) => { clearSaveFeedback(); setForm((current) => ({ ...current, operators: current.operators.filter((operator) => operator.id !== id) })) }
 
   return <section className="space-y-8">
     <div className="flex flex-wrap items-start justify-between gap-4"><PageHeader title="New Calculation" description="Enter operator details and shared billing inputs to calculate SMS media profit." /><Link to="/calculations/import" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><FileSpreadsheet size={16} /> Import Excel</Link></div>
@@ -116,7 +144,7 @@ function NewCalculationPage() {
       <ResultCard label="Total SMS parts" value={result.totalSmsParts.toLocaleString('en-BD')} /><ResultCard label="Total operator cost" value={money(result.totalOperatorCost)} /><ResultCard label="Total BTRC cost" value={money(result.totalBtrcCost)} /><ResultCard label="Total cost (K)" value={money(result.totalCost)} /><ResultCard label="Average cost / SMS (M)" value={money(result.averageCostPerSms)} /><ResultCard label="Profit / SMS (O)" value={money(result.profitPerSms)} /><ResultCard label="Gross profit (P)" value={money(result.grossProfit)} /><ResultCard label="Cheque amount (T)" value={money(result.chequeAmount)} /><ResultCard label="Extra VAT (Q)" value={money(result.extraVat)} /><ResultCard label="Profit after VAT (R)" value={money(result.profitAfterVat)} emphasis />
     </div></section>
     <section className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="mb-4 font-semibold">Operator breakdown</h3><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="border-b text-xs uppercase text-slate-500"><th className="px-3 py-3">Operator</th><th className="px-3 py-3 text-right">Allocated numbers (I)</th><th className="px-3 py-3 text-right">BTRC cost (J)</th><th className="px-3 py-3 text-right">Total cost (K)</th><th className="px-3 py-3 text-right">Cost / SMS (L)</th><th className="px-3 py-3 text-right">Profit</th></tr></thead><tbody>{result.operators.map((op) => <tr key={op.id} className="border-b border-slate-100"><td className="px-3 py-3">{op.name}</td><td className="px-3 py-3 text-right">{op.allocatedPhoneNumbers.toLocaleString('en-BD', { maximumFractionDigits: 0 })}</td><td className="px-3 py-3 text-right">{money(op.btrcCost)}</td><td className="px-3 py-3 text-right">{money(op.totalCost)}</td><td className="px-3 py-3 text-right">{money(op.costPerSms)}</td><td className="px-3 py-3 text-right">{money(op.profit)}</td></tr>)}</tbody></table></div></section>
-    <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Save calculation</h3><p className="mt-1 text-sm text-slate-500">Saved calculations and operator breakdowns become permanent history records.</p></div><button type="button" onClick={() => void saveCalculation()} disabled={saving || settingsLoading || !approvedSettings} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"><Save size={16} />{saving ? 'Saving…' : 'Save calculation'}</button></div>{saveError && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{saveError}</p>}{saveMessage && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{saveMessage} <Link className="ml-2 font-semibold underline" to="/history">View history</Link></p>}</section>
+    <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Save calculation</h3><p className="mt-1 text-sm text-slate-500">Saved calculations and operator breakdowns become permanent history records.</p></div><button type="button" onClick={() => void saveCalculation()} disabled={saving || saveBlocked || Boolean(saveMessage) || settingsLoading || !approvedSettings} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"><Save size={16} />{saving ? 'Saving…' : 'Save calculation'}</button></div>{saveError && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{saveError}</p>}{saveMessage && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{saveMessage} <Link className="ml-2 font-semibold underline" to="/history">View history</Link></p>}</section>
   </section>
 }
 export default NewCalculationPage

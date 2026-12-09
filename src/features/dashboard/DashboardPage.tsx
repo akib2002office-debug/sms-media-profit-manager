@@ -42,25 +42,33 @@ function DashboardPage() {
   const loadDashboard = useCallback(async () => {
     setLoading(true)
     setError('')
-    let query = supabase
-      .from('calculations')
-      .select('id, reference, calculation_date, calculation_type, total_sms_parts, total_cost, profit_after_extra_vat')
-      .order('calculation_date', { ascending: false })
-
-    const range = getDateRange(period)
-    if (range) {
-      query = query.gte('calculation_date', range.start)
-      if (range.end) query = query.lt('calculation_date', range.end)
-    }
-
-    const { data, error: queryError } = await query
-    if (queryError) {
-      setError(queryError.message)
+    try {
+      const range = getDateRange(period)
+      const allRows: CalculationRow[] = []
+      const pageSize = 1000
+      for (let from = 0; ; from += pageSize) {
+        let query = supabase
+          .from('calculations')
+          .select('id, reference, calculation_date, calculation_type, total_sms_parts, total_cost, profit_after_extra_vat')
+          .order('calculation_date', { ascending: false })
+          .range(from, from + pageSize - 1)
+        if (range) {
+          query = query.gte('calculation_date', range.start)
+          if (range.end) query = query.lt('calculation_date', range.end)
+        }
+        const { data, error: queryError } = await query
+        if (queryError) throw queryError
+        const page = (data ?? []) as CalculationRow[]
+        allRows.push(...page)
+        if (page.length < pageSize) break
+      }
+      setRows(allRows)
+    } catch (queryError) {
+      setError(queryError instanceof Error ? queryError.message : 'Unable to load dashboard data.')
       setRows([])
-    } else {
-      setRows((data ?? []) as CalculationRow[])
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }, [period])
 
   useEffect(() => { void loadDashboard() }, [loadDashboard])

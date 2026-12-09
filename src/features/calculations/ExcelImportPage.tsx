@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import ExcelJS from 'exceljs'
+import type ExcelJS from 'exceljs'
 import { AlertCircle, ArrowLeft, CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import PageHeader from '../../components/shared/PageHeader'
@@ -36,9 +36,16 @@ const text = (value: ExcelJS.CellValue): string => {
   return String(value)
 }
 
-const numeric = (value: ExcelJS.CellValue): number => {
-  const parsed = Number(text(value).replace(/,/g, '').trim())
-  return Number.isFinite(parsed) ? parsed : 0
+const numeric = (value: ExcelJS.CellValue, label: string, options: { optional?: boolean } = {}): number | null => {
+  const raw = text(value).replace(/,/g, '').trim()
+  if (!raw) {
+    if (options.optional) return null
+    throw new Error(`${label} is required.`)
+  }
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) throw new Error(`${label} must be a valid number.`)
+  if (parsed < 0) throw new Error(`${label} cannot be negative.`)
+  return parsed
 }
 
 const cell = (sheet: ExcelJS.Worksheet, row: number, column: number) =>
@@ -56,13 +63,13 @@ const findField = (sheet: ExcelJS.Worksheet, label: string): ExcelJS.CellValue =
 }
 
 const parseVerticalTemplate = (sheet: ExcelJS.Worksheet) => {
-  const totalPhoneNumbers = numeric(findField(sheet, 'Total Phone Numbers'))
-  const btrcRate = numeric(findField(sheet, 'BTRC Rate'))
-  const sellingPrice = numeric(findField(sheet, 'Selling Price per SMS'))
+  const totalPhoneNumbers = numeric(findField(sheet, 'Total Phone Numbers'), 'Total Phone Numbers')!
+  const btrcRate = numeric(findField(sheet, 'BTRC Rate'), 'BTRC Rate')!
+  const sellingPrice = numeric(findField(sheet, 'Selling Price per SMS'), 'Selling Price per SMS')!
   const billingNumber = text(findField(sheet, 'Billing Number')).trim()
   const chequeNumber = text(findField(sheet, 'Cheque Number')).trim()
   const overrideValue = findField(sheet, 'Cheque Amount Override')
-  const chequeAmount = text(overrideValue).trim() === '' ? null : numeric(overrideValue)
+  const chequeAmount = numeric(overrideValue, 'Cheque Amount Override', { optional: true })
 
   const operators: ImportedOperator[] = []
   for (let row = 1; row <= sheet.rowCount; row += 1) {
@@ -80,18 +87,19 @@ const parseVerticalTemplate = (sheet: ExcelJS.Worksheet) => {
     if (!name && !smsPartsText && !rateText && !sdText) continue
     if (!name) throw new Error(`Operator name is missing near row ${row}.`)
     if (!smsPartsText || !rateText || !sdText) throw new Error(`Operator "${name}" has a missing SMS Parts, Rate or SD Percentage value.`)
-    const smsParts = numeric(cell(sheet, row + 1, 2))
-    const rate = numeric(cell(sheet, row + 2, 2))
-    const sdPercent = numeric(cell(sheet, row + 3, 2))
-    if (smsParts < 0 || rate < 0 || sdPercent < 0) throw new Error(`Operator "${name}" contains a negative value.`)
+    const smsParts = numeric(cell(sheet, row + 1, 2), `${name} SMS Parts`)!
+    const rate = numeric(cell(sheet, row + 2, 2), `${name} Rate`)!
+    const sdPercent = numeric(cell(sheet, row + 3, 2), `${name} SD Percentage`)!
+    if (sdPercent > 100) throw new Error(`Operator "${name}" SD Percentage cannot exceed 100%.`)
     operators.push({ name, smsParts, rate, sdPercent })
   }
 
   if (!operators.length) throw new Error('No operator blocks were found. Use the latest vertical Calculation Form template.')
-  if (!totalPhoneNumbers || !btrcRate || !sellingPrice) {
-    throw new Error('One or more required shared inputs are missing: Total Phone Numbers, BTRC Rate or Selling Price per SMS.')
-  }
-
+  if (totalPhoneNumbers <= 0) throw new Error('Total Phone Numbers must be greater than zero.')
+  if (sellingPrice <= 0) throw new Error('Selling Price per SMS must be greater than zero.')
+  if (!operators.some((operator) => operator.smsParts > 0)) throw new Error('At least one operator must have SMS Parts greater than zero.')
+  const duplicateNames = operators.map((operator) => operator.name.trim().toLowerCase()).filter((name, index, all) => all.indexOf(name) !== index)
+  if (duplicateNames.length) throw new Error(`Duplicate operator name found: ${duplicateNames[0]}.`)
   return { operators, totalPhoneNumbers, btrcRate, sellingPrice, billingNumber, chequeNumber, chequeAmount }
 }
 
@@ -107,20 +115,28 @@ const parseLegacyTemplate = (sheet: ExcelJS.Worksheet) => {
   for (let row = 9; row <= sheet.rowCount; row += 1) {
     const name = text(cell(sheet, row, 2)).trim()
     if (!name || /^(opr cost|total|grand total|summary)$/i.test(name)) continue
-    const smsParts = numeric(cell(sheet, row, 4))
-    const rate = numeric(cell(sheet, row, 5))
-    const sdPercent = numeric(cell(sheet, row, 6)) * 100
-    if (smsParts > 0) operators.push({ name, smsParts, rate, sdPercent })
+    const smsParts = numeric(cell(sheet, row, 4), `Row ${row} SMS Parts`)!
+    const rate = numeric(cell(sheet, row, 5), `Row ${row} Rate`)!
+    const sdPercent = numeric(cell(sheet, row, 6), `Row ${row} SD Percentage`)! * 100
+    if (sdPercent > 100) throw new Error(`Operator "${name}" SD Percentage cannot exceed 100%.`)
+    operators.push({ name, smsParts, rate, sdPercent })
   }
-  if (!operators.length) throw new Error('No operator rows with SMS parts were detected.')
+  if (!operators.length || !operators.some((operator) => operator.smsParts > 0)) throw new Error('At least one operator row with SMS parts greater than zero is required.')
+  const totalPhoneNumbers = numeric(cell(sheet, 9, 3), 'Total Phone Numbers')!
+  const btrcRate = numeric(cell(sheet, 9, 10), 'BTRC Rate')!
+  const sellingPrice = numeric(cell(sheet, 9, 16), 'Selling Price per SMS')!
+  if (totalPhoneNumbers <= 0) throw new Error('Total Phone Numbers must be greater than zero.')
+  if (sellingPrice <= 0) throw new Error('Selling Price per SMS must be greater than zero.')
+  const duplicateNames = operators.map((operator) => operator.name.trim().toLowerCase()).filter((name, index, all) => all.indexOf(name) !== index)
+  if (duplicateNames.length) throw new Error(`Duplicate operator name found: ${duplicateNames[0]}.`)
   return {
     operators,
-    totalPhoneNumbers: numeric(cell(sheet, 9, 3)),
-    btrcRate: numeric(cell(sheet, 9, 10)),
-    sellingPrice: numeric(cell(sheet, 9, 16)),
+    totalPhoneNumbers,
+    btrcRate,
+    sellingPrice,
     billingNumber: text(cell(sheet, 9, 21)).trim(),
     chequeNumber: text(cell(sheet, 9, 23)).trim(),
-    chequeAmount: cell(sheet, 9, 22) == null ? null : numeric(cell(sheet, 9, 22)),
+    chequeAmount: numeric(cell(sheet, 9, 22), 'Cheque Amount Override', { optional: true }),
   }
 }
 
@@ -143,6 +159,7 @@ function ExcelImportPage() {
     setParsed(null)
 
     try {
+      const { default: ExcelJS } = await import('exceljs')
       const workbook = new ExcelJS.Workbook()
       await workbook.xlsx.load(await file.arrayBuffer())
       const sheet = workbook.worksheets[0]

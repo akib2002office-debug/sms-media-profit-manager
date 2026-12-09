@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import ExcelJS from 'exceljs'
 import { Download, RefreshCw } from 'lucide-react'
 import PageHeader from '../../components/shared/PageHeader'
 import { supabase } from '../../lib/supabase/client'
@@ -91,24 +90,33 @@ export default function ReportsPage() {
     setLoading(true)
     setError('')
     setNotice('')
-    let query = supabase
-      .from('calculations')
-      .select('id, reference, calculation_date, calculation_type, billing_number, cheque_number, total_sms_parts, selling_price_snapshot, total_cost, total_profit_before_vat, extra_vat, actual_cheque_amount, profit_after_extra_vat, calculation_operators(id, operator_name_snapshot, sms_parts, total_cost, operator_revenue, operator_profit)')
-      .order('calculation_date', { ascending: false })
-
-    const range = getRange(period, fromDate, toDate)
-    if (range) {
-      query = query.gte('calculation_date', range.start)
-      if (range.end) query = query.lt('calculation_date', range.end)
-    }
-    const { data, error: queryError } = await query
-    if (queryError) {
+    try {
+      const range = getRange(period, fromDate, toDate)
+      const allRows: CalculationRow[] = []
+      const pageSize = 1000
+      for (let from = 0; ; from += pageSize) {
+        let query = supabase
+          .from('calculations')
+          .select('id, reference, calculation_date, calculation_type, billing_number, cheque_number, total_sms_parts, selling_price_snapshot, total_cost, total_profit_before_vat, extra_vat, actual_cheque_amount, profit_after_extra_vat, calculation_operators(id, operator_name_snapshot, sms_parts, total_cost, operator_revenue, operator_profit)')
+          .order('calculation_date', { ascending: false })
+          .range(from, from + pageSize - 1)
+        if (range) {
+          query = query.gte('calculation_date', range.start)
+          if (range.end) query = query.lt('calculation_date', range.end)
+        }
+        const { data, error: queryError } = await query
+        if (queryError) throw queryError
+        const page = (data ?? []) as unknown as CalculationRow[]
+        allRows.push(...page)
+        if (page.length < pageSize) break
+      }
+      setRows(allRows)
+    } catch (queryError) {
       setRows([])
-      setError(queryError.message)
-    } else {
-      setRows((data ?? []) as unknown as CalculationRow[])
+      setError(queryError instanceof Error ? queryError.message : 'Unable to load report data.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }, [period, fromDate, toDate])
 
   useEffect(() => { void loadReports() }, [loadReports])
@@ -146,6 +154,7 @@ export default function ReportsPage() {
     setExporting(true)
     setNotice('')
     try {
+      const { default: ExcelJS } = await import('exceljs')
       const workbook = new ExcelJS.Workbook()
       workbook.creator = 'SMS Media Profit Manager'
       workbook.created = new Date()
@@ -223,7 +232,7 @@ export default function ReportsPage() {
       anchor.href = url
       anchor.download = `sms-media-report-${new Date().toISOString().slice(0, 10)}.xlsx`
       anchor.click()
-      URL.revokeObjectURL(url)
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       setNotice('Excel report exported successfully.')
     } catch (exportError) {
       setError(exportError instanceof Error ? exportError.message : 'Could not export the Excel report.')

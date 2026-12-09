@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Eye, RefreshCw } from 'lucide-react'
 import PageHeader from '../../components/shared/PageHeader'
@@ -35,19 +35,33 @@ export default function HistoryPage() {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<CalculationRow | null>(null)
 
-  const loadHistory = async () => {
+  const loadHistory = useCallback(async () => {
     setLoading(true)
     setError('')
-    const { data, error: queryError } = await supabase
-      .from('calculations')
-      .select('id, reference, calculation_date, calculation_type, billing_number, cheque_number, total_sms_parts, total_cost, average_cost_per_sms, actual_cheque_amount, profit_after_extra_vat, calculation_operators(id, operator_name_snapshot, sms_parts, rate_snapshot, sd_percentage_snapshot, total_cost, operator_profit)')
-      .order('calculation_date', { ascending: false })
-    if (queryError) setError(queryError.message)
-    setRows((data ?? []) as unknown as CalculationRow[])
-    setLoading(false)
-  }
+    try {
+      const allRows: CalculationRow[] = []
+      const pageSize = 1000
+      for (let from = 0; ; from += pageSize) {
+        const { data, error: queryError } = await supabase
+          .from('calculations')
+          .select('id, reference, calculation_date, calculation_type, billing_number, cheque_number, total_sms_parts, total_cost, average_cost_per_sms, actual_cheque_amount, profit_after_extra_vat, calculation_operators(id, operator_name_snapshot, sms_parts, rate_snapshot, sd_percentage_snapshot, total_cost, operator_profit)')
+          .order('calculation_date', { ascending: false })
+          .range(from, from + pageSize - 1)
+        if (queryError) throw queryError
+        const page = (data ?? []) as unknown as CalculationRow[]
+        allRows.push(...page)
+        if (page.length < pageSize) break
+      }
+      setRows(allRows)
+    } catch (queryError) {
+      setError(queryError instanceof Error ? queryError.message : 'Unable to load calculation history.')
+      setRows([])
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
-  useEffect(() => { void loadHistory() }, [])
+  useEffect(() => { void loadHistory() }, [loadHistory])
 
   return <section className="space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><PageHeader title="Calculation History" description="Review saved calculations and their operator breakdowns. Records are read-only." /><button onClick={() => void loadHistory()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16} /> Refresh</button></div>
