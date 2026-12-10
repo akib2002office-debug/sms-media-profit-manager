@@ -1,5 +1,6 @@
 export type OperatorInput = {
   id: string
+  operatorId?: string | null
   name: string
   smsParts: number
   rate: number

@@ -1,3 +1,4 @@
+
 import { createBrowserRouter } from 'react-router-dom'
 import AppLayout from '../layouts/AppLayout'
 import RequireAdmin from '../providers/RequireAdmin'
@@ -7,7 +8,10 @@ import NewCalculationPage from '../../features/calculations/NewCalculationPage'
 import ExcelImportPage from '../../features/calculations/ExcelImportPage'
 import HistoryPage from '../../features/history/HistoryPage'
 import ReportsPage from '../../features/reports/ReportsPage'
-
+import MonthlySettingsPage from '../../features/monthly-settings/MonthlySettingsPage'
+import OperatorsPage from '../../features/operators/OperatorsPage'
+import TemplatesPage from '../../features/templates/TemplatesPage'
+import DraftsPage from '../../features/drafts/DraftsPage'
 const router = createBrowserRouter([
   {
     path: '/login',
@@ -19,26 +23,15 @@ const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          {
-            path: '/',
-            element: <DashboardPage />,
-          },
-          {
-            path: '/calculations/new',
-            element: <NewCalculationPage />,
-          },
-          {
-            path: '/calculations/import',
-            element: <ExcelImportPage />,
-          },
-          {
-            path: '/history',
-            element: <HistoryPage />,
-          },
-          {
-            path: '/reports',
-            element: <ReportsPage />,
-          },
+          { path: '/', element: <DashboardPage /> },
+          { path: '/calculations/new', element: <NewCalculationPage /> },
+          { path: '/calculations/import', element: <ExcelImportPage /> },
+          { path: '/history', element: <HistoryPage /> },
+          { path: '/monthly-settings', element: <MonthlySettingsPage /> },
+          { path: '/reports', element: <ReportsPage /> },
+          { path: '/operators', element: <OperatorsPage /> },
+          { path: '/templates', element: <TemplatesPage /> },
+          { path: '/drafts', element: <DraftsPage /> },
         ],
       },
     ],
