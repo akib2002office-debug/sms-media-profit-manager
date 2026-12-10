@@ -10,7 +10,9 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import PageHeader from '../../components/shared/PageHeader'
+import { useAuth } from '../../app/providers/AuthProvider'
 import { supabase } from '../../lib/supabase/client'
+import { logActivity } from '../../lib/activity/logActivity'
 
 type Template = {
   id: string
@@ -41,6 +43,7 @@ type AssignmentDraft = {
 }
 
 function TemplatesPage() {
+  const { user } = useAuth()
   const [templates, setTemplates] = useState<Template[]>([])
   const [operators, setOperators] = useState<MasterOperator[]>([])
   const [assignments, setAssignments] = useState<TemplateOperator[]>([])
@@ -192,6 +195,16 @@ function TemplatesPage() {
           : `Could not create template: ${insertError.message}`,
       )
     } else {
+      if (user) {
+        void logActivity({
+          userId: user.id,
+          action: 'template.created',
+          entityType: 'template',
+          entityId: data.id,
+          details: { name: data.name },
+        })
+      }
+
       setTemplates((current) => [data, ...current])
       setSelectedTemplateId(data.id)
       setNewTemplateName('')
@@ -215,14 +228,27 @@ function TemplatesPage() {
 
     setSaving(true)
 
-    const { error: updateError } = await supabase
+    const previousName = selectedTemplate.name
+    const { data, error: updateError } = await supabase
       .from('operator_templates')
       .update({ name })
       .eq('id', selectedTemplate.id)
+      .select('id')
+      .single()
 
     if (updateError) {
       setError(`Could not rename template: ${updateError.message}`)
     } else {
+      if (user) {
+        void logActivity({
+          userId: user.id,
+          action: 'template.renamed',
+          entityType: 'template',
+          entityId: data.id,
+          details: { oldName: previousName, newName: name },
+        })
+      }
+
       setTemplates((current) =>
         current.map((template) =>
           template.id === selectedTemplate.id
@@ -281,6 +307,20 @@ function TemplatesPage() {
       return
     }
 
+    if (user) {
+      void logActivity({
+        userId: user.id,
+        action: 'template.default_changed',
+        entityType: 'template',
+        entityId: selectedTemplate.id,
+        details: {
+          templateName: selectedTemplate.name,
+          previousDefaultTemplateId: previousDefault?.id ?? null,
+          previousDefaultTemplateName: previousDefault?.name ?? null,
+        },
+      })
+    }
+
     setTemplates((current) =>
       current.map((template) => ({
         ...template,
@@ -327,7 +367,11 @@ function TemplatesPage() {
 
     setSaving(true)
 
-    const { error: insertError } = await supabase
+    const selectedOperator = operators.find(
+      (operator) => operator.id === selectedOperatorId,
+    )
+
+    const { data, error: insertError } = await supabase
       .from('template_operators')
       .insert({
         template_id: selectedTemplate.id,
@@ -335,6 +379,8 @@ function TemplatesPage() {
         rate,
         sd_percentage: sdPercentage,
       })
+      .select('id')
+      .single()
 
     if (insertError) {
       setError(
@@ -343,6 +389,23 @@ function TemplatesPage() {
           : `Could not add operator: ${insertError.message}`,
       )
     } else {
+      if (user) {
+        void logActivity({
+          userId: user.id,
+          action: 'template.operator_assigned',
+          entityType: 'template',
+          entityId: selectedTemplate.id,
+          details: {
+            templateName: selectedTemplate.name,
+            assignmentId: data.id,
+            operatorId: selectedOperatorId,
+            operatorName: selectedOperator?.name ?? 'Unknown operator',
+            rate,
+            sdPercentage,
+          },
+        })
+      }
+
       setSelectedOperatorId('')
       setNewRate('')
       setNewSdPercentage('')
@@ -404,6 +467,25 @@ function TemplatesPage() {
     if (updateError) {
       setError(`Could not update operator values: ${updateError.message}`)
     } else {
+      if (user) {
+        void logActivity({
+          userId: user.id,
+          action: 'template.operator_updated',
+          entityType: 'template',
+          entityId: assignment.template_id,
+          details: {
+            templateName: selectedTemplate?.name ?? 'Unknown template',
+            assignmentId: assignment.id,
+            operatorId: assignment.operator_id,
+            operatorName: assignment.operator_name,
+            previousRate: assignment.rate,
+            newRate: rate,
+            previousSdPercentage: assignment.sd_percentage,
+            newSdPercentage: sdPercentage,
+          },
+        })
+      }
+
       setAssignments((current) =>
         current.map((item) =>
           item.id === assignment.id
@@ -441,6 +523,23 @@ function TemplatesPage() {
     if (deleteError) {
       setError(`Could not remove operator: ${deleteError.message}`)
     } else {
+      if (user) {
+        void logActivity({
+          userId: user.id,
+          action: 'template.operator_removed',
+          entityType: 'template',
+          entityId: assignment.template_id,
+          details: {
+            templateName: selectedTemplate?.name ?? 'Unknown template',
+            assignmentId: assignment.id,
+            operatorId: assignment.operator_id,
+            operatorName: assignment.operator_name,
+            rate: assignment.rate,
+            sdPercentage: assignment.sd_percentage,
+          },
+        })
+      }
+
       setAssignments((current) =>
         current.filter((item) => item.id !== assignment.id),
       )

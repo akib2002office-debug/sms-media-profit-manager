@@ -12,6 +12,7 @@ import MonthlySettingsPage from '../../features/monthly-settings/MonthlySettings
 import OperatorsPage from '../../features/operators/OperatorsPage'
 import TemplatesPage from '../../features/templates/TemplatesPage'
 import DraftsPage from '../../features/drafts/DraftsPage'
+import ActivityLogsPage from '../../features/activity-logs/ActivityLogsPage'
 const router = createBrowserRouter([
   {
     path: '/login',
@@ -32,6 +33,7 @@ const router = createBrowserRouter([
           { path: '/operators', element: <OperatorsPage /> },
           { path: '/templates', element: <TemplatesPage /> },
           { path: '/drafts', element: <DraftsPage /> },
+          { path: '/activity-logs', element: <ActivityLogsPage /> },
         ],
       },
     ],

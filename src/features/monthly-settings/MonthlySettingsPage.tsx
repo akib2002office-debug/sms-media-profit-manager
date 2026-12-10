@@ -1,8 +1,9 @@
-﻿import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { CalendarDays, Check, RefreshCw, X } from 'lucide-react'
 import PageHeader from '../../components/shared/PageHeader'
 import { useAuth } from '../../app/providers/AuthProvider'
 import { supabase } from '../../lib/supabase/client'
+import { logActivity } from '../../lib/activity/logActivity'
 
 type SettingStatus = 'pending' | 'approved' | 'rejected' | 'superseded'
 
@@ -102,7 +103,7 @@ function MonthlySettingsPage() {
     setSaving(true)
 
     try {
-      const { error: insertError } = await supabase
+      const { data, error: insertError } = await supabase
         .from('monthly_settings')
         .insert({
           effective_month: `${effectiveMonth}-01`,
@@ -111,8 +112,23 @@ function MonthlySettingsPage() {
           status: 'pending',
           created_by: user.id,
         })
+        .select('id')
+        .single()
 
       if (insertError) throw insertError
+
+      void logActivity({
+        userId: user.id,
+        action: 'monthly_settings.created',
+        entityType: 'monthly_settings',
+        entityId: data.id,
+        details: {
+          effectiveMonth: `${effectiveMonth}-01`,
+          sellingPrice: price,
+          btrcRate: rate,
+          status: 'pending',
+        },
+      })
 
       setSellingPrice('')
       setBtrcRate('')
@@ -199,6 +215,23 @@ function MonthlySettingsPage() {
           'This record is no longer pending. Refresh the page and try again.',
         )
       }
+
+      void logActivity({
+        userId: user.id,
+        action:
+          nextStatus === 'approved'
+            ? 'monthly_settings.approved'
+            : 'monthly_settings.rejected',
+        entityType: 'monthly_settings',
+        entityId: data.id,
+        details: {
+          effectiveMonth: setting.effective_month,
+          sellingPrice: Number(setting.selling_price),
+          btrcRate: Number(setting.btrc_rate),
+          previousStatus: 'pending',
+          newStatus: nextStatus,
+        },
+      })
 
       setMessage(
         nextStatus === 'approved'

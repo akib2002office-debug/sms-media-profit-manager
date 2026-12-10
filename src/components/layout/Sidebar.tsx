@@ -8,6 +8,7 @@ import {
   Users,
   Layers,
   ChartNoAxesCombined,
+  ClipboardList,
 } from 'lucide-react'
 
 const navigation = [
@@ -19,6 +20,7 @@ const navigation = [
   { label: 'Operators', path: '/operators', icon: Users },
   { label: 'Templates', path: '/templates', icon: Layers },
   { label: 'Reports', path: '/reports', icon: ChartNoAxesCombined },
+  { label: 'Activity Logs', path: '/activity-logs', icon: ClipboardList },
 ]
 
 function Sidebar() {
@@ -35,10 +37,9 @@ function Sidebar() {
               key={item.path}
               to={item.path}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${isActive
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`
               }
             >

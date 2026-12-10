@@ -1,4 +1,4 @@
-
+import { logActivity } from '../../lib/activity/logActivity'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, Link, useSearchParams } from 'react-router-dom'
 import { Plus, Trash2, AlertTriangle, FileSpreadsheet, Save } from 'lucide-react'
@@ -86,8 +86,8 @@ function ResultCard({
   return (
     <div
       className={`rounded-xl border p-4 ${emphasis
-          ? 'border-slate-800 bg-slate-900 text-white'
-          : 'border-slate-200 bg-white'
+        ? 'border-slate-800 bg-slate-900 text-white'
+        : 'border-slate-200 bg-white'
         }`}
     >
       <p className={`text-sm ${emphasis ? 'text-slate-300' : 'text-slate-500'}`}>
@@ -402,6 +402,7 @@ function NewCalculationPage() {
         updated_at: now,
       }
 
+      const isExistingDraft = Boolean(draftId)
       let savedDraftId = draftId
 
       if (savedDraftId) {
@@ -435,12 +436,25 @@ function NewCalculationPage() {
         savedDraftId = data.id
       }
 
-      setDraftSettingsId(approvedSettings?.id ?? draftSettingsId)
-      setDraftName(payload.name)
-      setSaveMessage('Draft saved successfully.')
       if (!savedDraftId) {
         throw new Error('Draft was saved, but its ID could not be confirmed.')
       }
+
+      setDraftSettingsId(approvedSettings?.id ?? draftSettingsId)
+      setDraftName(payload.name)
+      setSaveMessage('Draft saved successfully.')
+
+      void logActivity({
+        userId: user.id,
+        action: isExistingDraft ? 'draft.updated' : 'draft.created',
+        entityType: 'draft',
+        entityId: savedDraftId,
+        details: {
+          name: payload.name,
+        },
+      }).catch((error) => {
+        console.error('Activity logging failed:', error)
+      })
 
       setSearchParams({ draftId: savedDraftId }, { replace: true })
     } catch (error) {
@@ -701,6 +715,19 @@ function NewCalculationPage() {
       }
 
       setSaveMessage(`Saved successfully. Reference: ${reference}`)
+
+      void logActivity({
+        userId: user.id,
+        action: 'calculation.created',
+        entityType: 'calculation',
+        entityId: saved.id,
+        details: {
+          reference,
+          calculationType: form.calculationType ?? 'manual',
+        },
+      }).catch((error) => {
+        console.error('Activity logging failed:', error)
+      })
     } catch (error) {
       setSaveError(
         error instanceof Error
